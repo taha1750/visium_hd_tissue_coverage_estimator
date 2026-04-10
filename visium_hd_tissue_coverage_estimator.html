@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visium HD — Tissue coverage & sequencing depth</title>
+  <meta name="description" content="Estimate capture area covered by tissue on 10x Visium HD slides and projected sequencing depth from an uploaded image.">
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --border: #2d3a4d;
+      --text: #e8eef5;
+      --muted: #8b9cb3;
+      --accent: #3d9ce6;
+      --calc-green: #5ee397;
+      --calc-green-dim: #3db975;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    header {
+      background: linear-gradient(180deg, var(--panel) 0%, var(--bg) 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 1.25rem 1.5rem 1.5rem;
+    }
+    header h1 {
+      margin: 0 0 0.35rem;
+      font-size: 1.35rem;
+      font-weight: 600;
+    }
+    .author-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 1rem;
+      margin-top: 0.75rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .author-line label { white-space: nowrap; }
+    .author-line input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.35rem 0.6rem;
+      border-radius: 6px;
+      min-width: 12rem;
+    }
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 1.25rem 1.5rem 2.5rem;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    input[type="file"] {
+      color: var(--muted);
+      font-size: 0.9rem;
+      max-width: 100%;
+    }
+    .controls {
+      display: grid;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    @media (min-width: 640px) {
+      .controls { grid-template-columns: 1fr 1fr; }
+    }
+    .control-block label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    input[type="range"] { width: 100%; }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.9rem;
+    }
+    .canvas-wrap {
+      position: relative;
+      margin-top: 1rem;
+      border-radius: 8px;
+      overflow: auto;
+      max-height: 70vh;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+    canvas { display: block; max-width: 100%; height: auto; }
+    .results {
+      display: grid;
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+    @media (min-width: 560px) {
+      .results { grid-template-columns: repeat(2, 1fr); }
+    }
+    .stat {
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--border);
+    }
+    .stat .label { font-size: 0.8rem; color: var(--muted); }
+    .stat .value {
+      font-size: 1.35rem;
+      font-weight: 600;
+      margin-top: 0.2rem;
+      color: var(--calc-green);
+    }
+    .stat .value small {
+      font-size: 0.75rem;
+      font-weight: 400;
+      color: var(--calc-green-dim);
+    }
+    .equation {
+      font-family: "Consolas", "Cascadia Code", monospace;
+      font-size: 0.88rem;
+      background: var(--bg);
+      padding: 0.85rem 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      white-space: pre-wrap;
+      color: var(--calc-green);
+    }
+    .equation-note {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+      white-space: normal;
+    }
+    .refs {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .refs a { color: var(--accent); }
+    #altDepths { color: var(--muted); }
+    #altDepths strong { color: var(--calc-green); font-weight: 600; }
+    footer {
+      margin-top: 1.5rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Visium HD — tissue coverage & sequencing depth</h1>
+    <p style="margin:0; color: var(--muted); font-size: 0.92rem;">
+      Upload a bright-field or H&amp;E image. Move the <strong>threshold</strong> slider so tissue (usually darker than the slide background) is selected. Results use a single downscaled copy of the image (max side 8192 px) so the browser stays fast — same idea as the original tool.
+    </p>
+    <div class="author-line">
+      <label for="authorName">Prepared by</label>
+      <input type="text" id="authorName" autocomplete="name" placeholder="Your name" value="tsoliman" aria-label="Author or contributor name">
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2>1. Image</h2>
+      <input type="file" id="imageInput" accept="image/*" aria-label="Upload slide image">
+      <p class="refs" style="margin: 0.75rem 0 0;">
+        For final capture-area %, confirm with Loupe Browser per the
+        <a href="https://10xgenomicsinc.mcoutput.com/visium_hduserguide_html/Content/Sequencing/SequencingDepth.htm" target="_blank" rel="noopener">Visium HD user guide — Sequencing depth</a>.
+      </p>
+      <div class="controls">
+        <div class="control-block">
+          <label for="threshRange">Tissue vs background (grayscale threshold)</label>
+          <input type="range" id="threshRange" min="0" max="255" value="200" disabled>
+          <span id="threshValue" class="refs">200 — pixels <strong>darker</strong> than this count as tissue (after glass rule)</span>
+        </div>
+        <div class="control-block">
+          <label for="whiteL">Bright “glass” (L ≥ this and low RGB spread → background)</label>
+          <input type="range" id="whiteL" min="220" max="255" value="237">
+          <span id="whiteLVal" class="refs">237</span>
+          <label for="whiteSpread" style="margin-top:0.65rem;">Max RGB spread for “glass”</label>
+          <input type="range" id="whiteSpread" min="5" max="60" value="22">
+          <span id="whiteSpreadVal" class="refs">22</span>
+          <div class="toggle-row" style="margin-top:0.65rem;">
+            <input type="checkbox" id="invertMode">
+            <label for="invertMode">Invert (tissue brighter than background)</label>
+          </div>
+          <div class="toggle-row" style="margin-top:0.5rem;">
+            <input type="checkbox" id="showMask">
+            <label for="showMask">Red mask on preview</label>
+          </div>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="viewCanvas" width="400" height="300" aria-label="Image preview"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Capture area &amp; sequencing depth</h2>
+      <div class="results">
+        <div class="stat">
+          <div class="label">Estimated tissue coverage (of analysis image)</div>
+          <div class="value" id="pctOut">—</div>
+        </div>
+        <div class="stat">
+          <div class="label">Minimum read pairs (275M × coverage, FFPE baseline)</div>
+          <div class="value" id="readsOut">— <small>read pairs</small></div>
+        </div>
+      </div>
+      <h3 style="margin: 1rem 0 0.5rem; font-size: 0.95rem; font-weight: 600; color: var(--text);">Equation (10x Genomics)</h3>
+      <div class="equation">total read pairs = (coverage fraction) × 275,000,000
+
+Example (50%): 0.50 × 275,000,000 = 137,500,000 read pairs</div>
+      <p class="equation-note" id="eqLive">Your sample: load an image to see numbers here.</p>
+      <p class="refs" style="margin-top:0.75rem;">
+        Many FF samples may need ~700M read pairs per <strong>fully</strong> covered capture area; many FxF ~500M — multiply those by your coverage fraction if you use those baselines.
+      </p>
+      <div class="stat" style="margin-top:1rem;">
+        <div class="label">Scaled depth</div>
+        <div class="refs" id="altDepths" style="margin-top:0.35rem;">—</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Note</h2>
+      <p class="refs" style="margin:0;">
+        Runs only in your browser (no upload). This is a brightness threshold, not a trained tissue segmenter — adjust the sliders until the red mask matches what you consider tissue.
+      </p>
+    </div>
+
+    <footer>
+      <span id="footerCredit">Document tool — Prepared by: tsoliman</span>
+      · Share this HTML file as you like.
+    </footer>
+  </main>
+
+  <script>
+(function () {
+  const MIN_BASE = 275_000_000;
+  const FF_BASE = 700_000_000;
+  const FXF_BASE = 500_000_000;
+  const MAX_ANALYSIS_SIDE = 8192;
+  const MAX_VIEW = 1200;
+
+  const imageInput = document.getElementById('imageInput');
+  const threshRange = document.getElementById('threshRange');
+  const threshValue = document.getElementById('threshValue');
+  const whiteL = document.getElementById('whiteL');
+  const whiteSpread = document.getElementById('whiteSpread');
+  const whiteLVal = document.getElementById('whiteLVal');
+  const whiteSpreadVal = document.getElementById('whiteSpreadVal');
+  const invertMode = document.getElementById('invertMode');
+  const showMask = document.getElementById('showMask');
+  const viewCanvas = document.getElementById('viewCanvas');
+  const ctx = viewCanvas.getContext('2d', { willReadFrequently: true });
+  const pctOut = document.getElementById('pctOut');
+  const readsOut = document.getElementById('readsOut');
+  const altDepths = document.getElementById('altDepths');
+  const eqLive = document.getElementById('eqLive');
+  const authorName = document.getElementById('authorName');
+  const footerCredit = document.getElementById('footerCredit');
+
+  const analysisCanvas = document.createElement('canvas');
+  const actx = analysisCanvas.getContext('2d', { willReadFrequently: true });
+
+  let imgBitmap = null;
+  let viewScale = 1;
+  let aw = 0, ah = 0;
+
+  function updateFooter() {
+    const n = (authorName.value || '').trim() || '—';
+    footerCredit.textContent = 'Document tool — Prepared by: ' + n;
+  }
+  authorName.addEventListener('input', updateFooter);
+  updateFooter();
+
+  whiteL.addEventListener('input', function () { whiteLVal.textContent = whiteL.value; analyzeAndDraw(); });
+  whiteSpread.addEventListener('input', function () { whiteSpreadVal.textContent = whiteSpread.value; analyzeAndDraw(); });
+
+  function formatNumber(n) {
+    return Math.round(n).toLocaleString();
+  }
+
+  function luminanceByte(r, g, b) {
+    return (2126 * r + 7152 * g + 722 * b + 5000) / 10000 | 0;
+  }
+
+  function isGlass(r, g, b, wl, wsp) {
+    const L = luminanceByte(r, g, b);
+    const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    return L >= wl && (mx - mn) <= wsp;
+  }
+
+  function isTissuePixel(r, g, b, T, wl, wsp, invert) {
+    if (isGlass(r, g, b, wl, wsp)) return false;
+    const L = luminanceByte(r, g, b);
+    return invert ? (L > T) : (L < T);
+  }
+
+  function setResults(fraction, tissuePx, totalPx) {
+    if (fraction == null || !totalPx) {
+      pctOut.textContent = '—';
+      readsOut.innerHTML = '— <small>read pairs</small>';
+      altDepths.textContent = '—';
+      eqLive.textContent = 'Your sample: load an image to see numbers here.';
+      eqLive.style.color = 'var(--muted)';
+      return;
+    }
+    const pct = (fraction * 100).toFixed(2);
+    const minReads = fraction * MIN_BASE;
+    pctOut.textContent = pct + '%';
+    readsOut.innerHTML = formatNumber(minReads) + ' <small>read pairs</small>';
+    altDepths.innerHTML =
+      '275M × coverage: <strong>' + formatNumber(minReads) + '</strong> read pairs<br>' +
+      '700M × coverage: <strong>' + formatNumber(fraction * FF_BASE) + '</strong> read pairs<br>' +
+      '500M × coverage: <strong>' + formatNumber(fraction * FXF_BASE) + '</strong> read pairs';
+    const fStr = String(Math.round(fraction * 1e6) / 1e6);
+    eqLive.innerHTML =
+      'Coverage <span style="color:var(--calc-green); font-weight:600">' + pct + '%</span> ' +
+      '(' + formatNumber(tissuePx) + ' / ' + formatNumber(totalPx) + ' pixels on ' + aw + '×' + ah + ' analysis image).<br>' +
+      '<span style="color:var(--calc-green)">' + fStr + ' × 275,000,000 = ' + formatNumber(minReads) + '</span> read pairs (275M rule).';
+    eqLive.style.color = 'var(--calc-green)';
+  }
+
+  function analyzeAndDraw() {
+    if (!imgBitmap) return;
+    const T = parseInt(threshRange.value, 10);
+    const wl = parseInt(whiteL.value, 10);
+    const wsp = parseInt(whiteSpread.value, 10);
+    const invert = invertMode.checked;
+    threshValue.innerHTML = T + ' — pixels <strong>' + (invert ? 'brighter' : 'darker') + '</strong> than this count as tissue (after glass rule)';
+
+    actx.drawImage(imgBitmap, 0, 0, aw, ah);
+    const imgData = actx.getImageData(0, 0, aw, ah);
+    const d = imgData.data;
+    let tissue = 0;
+    const total = aw * ah;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      if (isTissuePixel(r, g, b, T, wl, wsp, invert)) {
+        tissue++;
+        if (showMask.checked) {
+          d[i] = 255; d[i + 1] = 80; d[i + 2] = 80; d[i + 3] = 255;
+        }
+      }
+    }
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, viewCanvas.width, viewCanvas.height);
+    ctx.scale(viewScale, viewScale);
+    if (showMask.checked) {
+      actx.putImageData(imgData, 0, 0);
+      ctx.drawImage(analysisCanvas, 0, 0);
+    } else {
+      ctx.drawImage(imgBitmap, 0, 0, aw, ah);
+    }
+    ctx.restore();
+
+    setResults(tissue / total, tissue, total);
+  }
+
+  imageInput.addEventListener('change', function (e) {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    const im = new Image();
+    im.onload = function () {
+      URL.revokeObjectURL(url);
+      imgBitmap = im;
+      let w = im.naturalWidth;
+      let h = im.naturalHeight;
+      const scale = Math.min(1, MAX_ANALYSIS_SIDE / Math.max(w, h));
+      aw = Math.round(w * scale);
+      ah = Math.round(h * scale);
+      analysisCanvas.width = aw;
+      analysisCanvas.height = ah;
+
+      viewScale = Math.min(1, MAX_VIEW / Math.max(aw, ah));
+      viewCanvas.width = Math.round(aw * viewScale);
+      viewCanvas.height = Math.round(ah * viewScale);
+
+      threshRange.disabled = false;
+      analyzeAndDraw();
+    };
+    im.onerror = function () {
+      URL.revokeObjectURL(url);
+      alert('Could not load image.');
+    };
+    im.src = url;
+  });
+
+  threshRange.addEventListener('input', analyzeAndDraw);
+  invertMode.addEventListener('change', analyzeAndDraw);
+  showMask.addEventListener('change', analyzeAndDraw);
+})();
+  </script>
+</body>
+</html>
